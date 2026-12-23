@@ -1,0 +1,202 @@
+<div class="page page--wb">
+  <app-page-header code="MKT-13" title="AI Workflow Builder" description="Design WhatsApp, email and CRM journeys visually — or describe one in plain words. Activated workflows run in WhatsApp & Email Automation.">
+    <button mat-stroked-button [matMenuTriggerFor]="openMenu"><mat-icon>folder_open</mat-icon>Open</button>
+    <button mat-stroked-button (click)="saveAsTemplate()"><mat-icon>bookmark_add</mat-icon>Save as template</button>
+    <button mat-stroked-button (click)="save()" data-testid="wf-save"><mat-icon>save</mat-icon>Save</button>
+    <span [matTooltip]="session.canApprove() ? '' : 'Marketing Executives can build and save workflows. Activation needs a Marketing Head or Founder.'">
+      <button mat-flat-button (click)="activate()" [disabled]="!session.canApprove()" data-testid="wf-activate"><mat-icon>rocket_launch</mat-icon>{{ linkedAutomation() ? 'Update live workflow' : 'Activate' }}</button>
+    </span>
+  </app-page-header>
+  <mat-menu #openMenu="matMenu">
+    <button mat-menu-item (click)="newBlank()"><mat-icon>add</mat-icon>New blank workflow</button>
+    @for (w of saved(); track w.id) { <button mat-menu-item (click)="openSaved(w)"><mat-icon>account_tree</mat-icon>{{ w.name }}</button> }
+    @for (w of templates(); track w.id) { <button mat-menu-item (click)="useTemplate(w)" [attr.data-testid]="'use-' + w.id"><mat-icon>bookmark</mat-icon>New from template: {{ w.name }}</button> }
+  </mat-menu>
+
+  @if (loading()) {
+    <app-skeleton variant="chart" />
+  } @else {
+    <div class="wb">
+      <!-- Canvas -->
+      <section class="card card--flush canvas-card" data-tour="workflow-canvas">
+        <div class="pal-strip" aria-label="Step palette">
+          <mat-form-field class="dense pal-search">
+            <mat-icon matPrefix>search</mat-icon>
+            <input matInput placeholder="Find a step" [ngModel]="paletteQuery()" (ngModelChange)="paletteQuery.set($event)" aria-label="Search steps" />
+          </mat-form-field>
+          <div class="pal-list" cdkDropList cdkDropListOrientation="horizontal" [cdkDropListConnectedTo]="[canvasList]" cdkDropListSortingDisabled [cdkDropListEnterPredicate]="noEnter">
+            @for (d of palette(); track d.type) {
+              <div class="pal-item" cdkDrag [cdkDragData]="d.type" role="button" tabindex="0" [attr.data-testid]="'pal-' + d.type" [matTooltip]="d.hint + ' – drag onto the canvas or click to add'"
+                   [attr.aria-label]="'Add ' + d.label + ' step'" (click)="addFromPalette(d)" (keydown.enter)="addFromPalette(d)" (keydown.space)="$event.preventDefault(); addFromPalette(d)">
+                <span class="pal-icon" [style.background]="d.color"><mat-icon>{{ d.icon }}</mat-icon></span>{{ d.label }}
+                <div *cdkDragPreview class="pal-preview" [style.border-color]="d.color"><mat-icon [style.color]="d.color">{{ d.icon }}</mat-icon>{{ d.label }}</div>
+              </div>
+            } @empty { <span class="small muted">No step matches “{{ paletteQuery() }}”.</span> }
+          </div>
+        </div>
+        <div class="canvas-bar">
+          <mat-form-field class="dense name-field">
+            <input matInput [ngModel]="wf().name" (ngModelChange)="rename($event)" aria-label="Workflow name" data-testid="wf-name" />
+          </mat-form-field>
+          @if (dirty()) { <span class="badge badge--amber">Unsaved</span> } @else if (wf().updatedAt) { <span class="small muted">Saved {{ wf().updatedAt | appDate: 'datetime' }}</span> }
+          @if (linkedAutomation(); as a) { <span class="badge" [class.badge--green]="a.status === 'on'">{{ a.status === 'on' ? 'Live' : 'Off' }} · {{ a.id }}</span> }
+          <span class="spacer"></span>
+          <button mat-stroked-button (click)="testRun()" [disabled]="!wf().nodes.length || running() !== null" data-testid="wf-test"><mat-icon>play_arrow</mat-icon>Test run</button>
+          <button mat-stroked-button (click)="layout()" [disabled]="!wf().nodes.length"><mat-icon>auto_fix_high</mat-icon>Auto-layout</button>
+          @if (wf().nodes.length) {
+          <button mat-button (click)="showIssues.set(!showIssues())" [class.text-red]="issues().length" [class.text-green]="!issues().length" data-testid="wf-validate">
+            <mat-icon>{{ issues().length ? 'error' : 'check_circle' }}</mat-icon>{{ issues().length ? issues().length + ' issue' + (issues().length > 1 ? 's' : '') : 'Valid' }}
+          </button>
+          }
+        </div>
+
+        <div class="canvas" #canvas cdkDropList #canvasList="cdkDropList" cdkDropListSortingDisabled (cdkDropListDropped)="onDrop($event)"
+             (pointerdown)="startPan($event)" (wheel)="onWheel($event)" [class.linking]="link()" role="application" aria-label="Workflow canvas. Select a step and use arrow keys to move it, Delete to remove it.">
+          <div class="world" [style.transform]="'translate(' + pan().x + 'px,' + pan().y + 'px) scale(' + zoom() + ')'">
+            <svg class="edges" width="6000" height="4000" aria-hidden="true">
+              <defs>
+                <marker id="wf-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow" /></marker>
+                <marker id="wf-arrow-sel" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" class="arrow arrow--sel" /></marker>
+              </defs>
+              @for (p of paths(); track p.id) {
+                <g class="edge" [class.edge--sel]="sel()?.id === p.id" (pointerdown)="selectEdge($event, p.id)">
+                  <path class="edge__hit" [attr.d]="p.d" />
+                  <path class="edge__line" [class.edge__line--run]="running() === p.edge.to" [attr.d]="p.d" [attr.marker-end]="sel()?.id === p.id ? 'url(#wf-arrow-sel)' : 'url(#wf-arrow)'" />
+                  @if (p.edge.branch) { <text class="edge__label" [class.no]="p.edge.branch === 'no'" [attr.x]="p.lx" [attr.y]="p.ly">{{ p.edge.branch === 'yes' ? 'Yes' : 'No' }}</text> }
+                </g>
+              }
+              @if (link()) { <path class="edge__line edge__line--temp" [attr.d]="linkPath()" /> }
+            </svg>
+            @for (n of wf().nodes; track n.id) {
+              <div class="wnode" [attr.data-node]="n.id" [style.left.px]="n.x" [style.top.px]="n.y" [style.width.px]="W" [style.height.px]="H"
+                   [style.--c]="defOf(n.type).color" [class.wnode--sel]="sel()?.id === n.id" [class.wnode--err]="showIssues() && issueNodes().has(n.id)" [class.wnode--run]="running() === n.id"
+                   tabindex="0" role="button" [attr.aria-label]="defOf(n.type).label + ': ' + label(n)" [attr.aria-pressed]="sel()?.id === n.id"
+                   (pointerdown)="startMove($event, n)" (focus)="sel.set({ kind: 'node', id: n.id })">
+                @if (n.type !== 'trigger') { <span class="port port--in" aria-hidden="true"></span> }
+                <span class="wnode__icon"><mat-icon>{{ defOf(n.type).icon }}</mat-icon></span>
+                <span class="wnode__text"><span class="wnode__type">{{ defOf(n.type).label }}</span><span class="wnode__label">{{ label(n) }}</span></span>
+                @if (n.type === 'branch') {
+                  <span class="port port--out port--yes" title="Drag to connect the Yes path" (pointerdown)="startLink($event, n, 'yes')"></span>
+                  <span class="port port--out port--no" title="Drag to connect the No path" (pointerdown)="startLink($event, n, 'no')"></span>
+                } @else {
+                  <span class="port port--out" title="Drag to connect" (pointerdown)="startLink($event, n)"></span>
+                }
+              </div>
+            }
+          </div>
+
+          @if (!wf().nodes.length && !aiBusy()) {
+            <div class="canvas__empty">
+              <mat-icon>account_tree</mat-icon>
+              <h3>Start a workflow</h3>
+              <p class="small muted">Drag a <strong>Trigger</strong> from the palette, load a template, or describe what you need in the AI panel.</p>
+              <div class="row row--wrap" style="justify-content:center">
+                @for (t of templates(); track t.id) { <button mat-stroked-button (click)="useTemplate(t)">{{ t.name }}</button> }
+              </div>
+            </div>
+          }
+
+          <div class="canvas__hud">
+            <button mat-icon-button (click)="zoomAt(zoom() - 0.1)" aria-label="Zoom out" matTooltip="Zoom out"><mat-icon>remove</mat-icon></button>
+            <span class="small mono" aria-live="polite">{{ (zoom() * 100).toFixed(0) }}%</span>
+            <button mat-icon-button (click)="zoomAt(zoom() + 0.1)" aria-label="Zoom in" matTooltip="Zoom in"><mat-icon>add</mat-icon></button>
+            <button mat-icon-button (click)="fit()" aria-label="Fit to screen" matTooltip="Fit to screen"><mat-icon>fit_screen</mat-icon></button>
+          </div>
+        </div>
+
+        @if (showIssues() && issues().length) {
+          <div class="issues" role="alert">
+            @for (i of issues(); track $index) {
+              <button class="issue" (click)="i.nodeId && sel.set({ kind: 'node', id: i.nodeId })"><mat-icon>error</mat-icon>{{ i.text }}</button>
+            }
+          </div>
+        } @else if (showIssues()) {
+          <div class="issues issues--ok"><mat-icon>check_circle</mat-icon>Ready to activate — one trigger, every step connected, branches have both paths.</div>
+        }
+      </section>
+
+      <!-- Right panel -->
+      <aside class="card side" aria-label="Step configuration">
+        @if (selNode(); as n) {
+          <div class="side__head">
+            <span class="pal-icon" [style.background]="defOf(n.type).color"><mat-icon>{{ defOf(n.type).icon }}</mat-icon></span>
+            <div style="flex:1"><div class="tiny muted">{{ defOf(n.type).label }} · {{ n.id }}</div><strong>{{ label(n) }}</strong></div>
+            <button mat-icon-button (click)="deleteSelected()" aria-label="Delete step" matTooltip="Delete step (Del)"><mat-icon>delete</mat-icon></button>
+          </div>
+          <mat-form-field class="dense full"><mat-label>Label</mat-label><input matInput [ngModel]="n.config['label']" (ngModelChange)="setConfig('label', $event)" /></mat-form-field>
+          @switch (n.type) {
+            @case ('trigger') {
+              <mat-form-field class="dense full"><mat-label>When</mat-label><mat-select [ngModel]="n.config['event']" (ngModelChange)="setConfig('event', $event)">@for (e of events; track e.v) { <mat-option [value]="e.v">{{ e.l }}</mat-option> }</mat-select></mat-form-field>
+            }
+            @case ('filter') {
+              <mat-form-field class="dense full"><mat-label>Field</mat-label><mat-select [ngModel]="n.config['field']" (ngModelChange)="setConfig('field', $event)">@for (f of fields; track f.v) { <mat-option [value]="f.v">{{ f.l }}</mat-option> }</mat-select></mat-form-field>
+              <div class="two">
+                <mat-form-field class="dense"><mat-label>Operator</mat-label><mat-select [ngModel]="n.config['op']" (ngModelChange)="setConfig('op', $event)">@for (o of ['is', 'is not', 'in', '>', '<']; track o) { <mat-option [value]="o">{{ o }}</mat-option> }</mat-select></mat-form-field>
+                <mat-form-field class="dense"><mat-label>Value</mat-label><input matInput [ngModel]="n.config['value']" (ngModelChange)="setConfig('value', $event)" /></mat-form-field>
+              </div>
+            }
+            @case ('branch') {
+              <mat-form-field class="dense full"><mat-label>Condition</mat-label><mat-select [ngModel]="n.config['condition']" (ngModelChange)="setConfig('condition', $event)">@for (c of conditions; track c.v) { <mat-option [value]="c.v">{{ c.l }}</mat-option> }</mat-select></mat-form-field>
+            }
+            @case ('wait') {
+              <div class="two">
+                <mat-form-field class="dense"><mat-label>Wait</mat-label><input matInput type="number" min="1" max="90" [ngModel]="n.config['amount']" (ngModelChange)="setConfig('amount', +$event || 1)" /></mat-form-field>
+                <mat-form-field class="dense"><mat-label>Unit</mat-label><mat-select [ngModel]="n.config['unit']" (ngModelChange)="setConfig('unit', $event)"><mat-option value="hours">hours</mat-option><mat-option value="days">days</mat-option></mat-select></mat-form-field>
+              </div>
+            }
+            @case ('whatsapp') {
+              <mat-form-field class="dense full"><mat-label>Approved template</mat-label><mat-select [ngModel]="n.config['template']" (ngModelChange)="setConfig('template', $event)">
+                @for (t of waTemplates(); track t.id) { <mat-option [value]="t.name">{{ t.name }} · {{ t.status }}</mat-option> }
+              </mat-select></mat-form-field>
+              <p class="tiny muted">Only templates approved by Meta can start a conversation.</p>
+            }
+            @case ('email') {
+              <mat-form-field class="dense full"><mat-label>Email template</mat-label><mat-select [ngModel]="n.config['template']" (ngModelChange)="setConfig('template', $event)">
+                @for (t of emailTemplates(); track t.id) { <mat-option [value]="t.name">{{ t.name }}</mat-option> }
+              </mat-select></mat-form-field>
+            }
+            @case ('crm') {
+              <mat-form-field class="dense full"><mat-label>Move lead to stage</mat-label><mat-select [ngModel]="n.config['stage']" (ngModelChange)="setConfig('stage', $event)">@for (s of stages; track s.v) { <mat-option [value]="s.v">{{ s.l }}</mat-option> }</mat-select></mat-form-field>
+            }
+            @case ('task') {
+              <div class="two">
+                <mat-form-field class="dense"><mat-label>Assign to</mat-label><mat-select [ngModel]="n.config['assignee']" (ngModelChange)="setConfig('assignee', $event)">@for (p of people; track p) { <mat-option [value]="p">{{ p }}</mat-option> }</mat-select></mat-form-field>
+                <mat-form-field class="dense"><mat-label>Due in</mat-label><mat-select [ngModel]="n.config['due']" (ngModelChange)="setConfig('due', $event)">@for (d of ['Same day', '1 day', '2 days', '3 days', '1 week']; track d) { <mat-option [value]="d">{{ d }}</mat-option> }</mat-select></mat-form-field>
+              </div>
+            }
+            @case ('notify') {
+              <mat-form-field class="dense full"><mat-label>Notify</mat-label><mat-select [ngModel]="n.config['to']" (ngModelChange)="setConfig('to', $event)">@for (p of people; track p) { <mat-option [value]="p">{{ p }}</mat-option> }</mat-select></mat-form-field>
+            }
+          }
+          <div class="pal-group">Next step</div>
+          @if (n.type === 'branch') {
+            @for (b of ['yes', 'no']; track b) {
+              <mat-form-field class="dense full"><mat-label>If {{ b === 'yes' ? 'Yes' : 'No' }}</mat-label>
+                <mat-select [ngModel]="next(n, $any(b))" (ngModelChange)="setNext(n, $event, $any(b))"><mat-option value="">— end —</mat-option>@for (t of targets(n); track t.id) { <mat-option [value]="t.id">{{ label(t) }}</mat-option> }</mat-select></mat-form-field>
+            }
+          } @else {
+            <mat-form-field class="dense full"><mat-label>Then</mat-label>
+              <mat-select [ngModel]="next(n)" (ngModelChange)="setNext(n, $event)"><mat-option value="">— end —</mat-option>@for (t of targets(n); track t.id) { <mat-option [value]="t.id">{{ label(t) }}</mat-option> }</mat-select></mat-form-field>
+          }
+          <p class="tiny muted">Tip: drag from the dot on a step's right edge to another step to connect them.</p>
+        } @else if (selEdge(); as e) {
+          <div class="side__head"><mat-icon>trending_flat</mat-icon><strong style="flex:1">Connection</strong>
+            <button mat-icon-button (click)="deleteSelected()" aria-label="Delete connection" matTooltip="Delete connection (Del)"><mat-icon>delete</mat-icon></button></div>
+          <p class="small">{{ nodeName(e.from) }} @if (e.branch) { <span class="badge" [class.badge--green]="e.branch === 'yes'" [class.badge--red]="e.branch === 'no'">{{ e.branch }}</span> } → {{ nodeName(e.to) }}</p>
+        } @else {
+          <div class="ai-head"><mat-icon class="text-brand">auto_awesome</mat-icon><strong style="flex:1">Describe your workflow</strong><span class="badge badge--brand">Demo AI</span></div>
+          <mat-form-field class="full">
+            <textarea matInput rows="4" [ngModel]="aiText()" (ngModelChange)="aiText.set($event)" placeholder="e.g. When a proposal gets no reply in 3 days, follow up by email…" aria-label="Describe your workflow" data-testid="wf-ai-input"></textarea>
+          </mat-form-field>
+          <button mat-flat-button (click)="describe()" [disabled]="!aiText().trim() || aiBusy()" data-testid="wf-ai-build"><mat-icon>auto_awesome</mat-icon>{{ aiBusy() ? 'Building…' : 'Build workflow' }}</button>
+          @if (aiNote()) { <p class="small ai-note" aria-live="polite">{{ aiNote() }}</p> }
+          <div class="pal-group">Try one of these</div>
+          @for (r of recipes; track r.id) {
+            <button class="prompt" (click)="describe(r)" [disabled]="aiBusy()" [attr.data-testid]="'wf-prompt-' + r.id">“{{ r.prompt }}”</button>
+          }
+          <p class="tiny muted">Scripted answers for the demo – no AI service is called.</p>
+        }
+      </aside>
+    </div>
+  }
+</div>

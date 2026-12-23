@@ -1,0 +1,178 @@
+<div class="page">
+  <app-page-header code="MKT-03" title="AI Content Studio" description="Brief the AI, get three ready-to-post variants in English or Hindi, polish them, and send them through approval to the calendar.">
+    <button mat-stroked-button (click)="schedule()"><mat-icon>event</mat-icon>Schedule a post</button>
+  </app-page-header>
+
+  @if (loading()) {
+    <div class="grid grid--1-2"><app-skeleton variant="table" [count]="7" /><app-skeleton variant="board" [count]="3" /></div>
+  } @else {
+    <mat-tab-group [selectedIndex]="tab()" (selectedIndexChange)="tab.set($event)" animationDuration="150ms" mat-stretch-tabs="false">
+      <!-- WORKSPACE -->
+      <mat-tab label="Workspace">
+        <div class="ws">
+          <form class="card brief" (ngSubmit)="generate()" data-tour="content-generate">
+            <div class="card__head"><mat-icon class="ai-icon">auto_awesome</mat-icon><h2>Content brief</h2></div>
+            <mat-form-field class="full"><mat-label>What is the post about?</mat-label>
+              <textarea matInput rows="2" name="topic" [(ngModel)]="brief.topic" data-testid="brief-topic"></textarea>
+            </mat-form-field>
+            <mat-form-field class="full"><mat-label>Goal</mat-label>
+              <mat-select name="goal" [(ngModel)]="brief.goal">@for (g of goals; track g) { <mat-option [value]="g">{{ g }}</mat-option> }</mat-select>
+            </mat-form-field>
+            <mat-form-field class="full"><mat-label>Audience</mat-label>
+              <mat-select name="aud" [(ngModel)]="brief.audience">@for (a of audiences; track a) { <mat-option [value]="a">{{ a }}</mat-option> }</mat-select>
+            </mat-form-field>
+            <div class="two">
+              <mat-form-field><mat-label>Tone</mat-label>
+                <mat-select name="tone" [(ngModel)]="brief.tone">@for (t of tones; track t) { <mat-option [value]="t">{{ t }}</mat-option> }</mat-select>
+              </mat-form-field>
+              <mat-form-field><mat-label>Channel</mat-label>
+                <mat-select name="plat" [(ngModel)]="brief.platform">@for (p of platformList; track p.id) { <mat-option [value]="p.id">{{ p.label }}</mat-option> }</mat-select>
+              </mat-form-field>
+            </div>
+            <span class="small muted">Language</span>
+            <mat-button-toggle-group name="lang" [(ngModel)]="brief.language" aria-label="Language" hideSingleSelectionIndicator>
+              <mat-button-toggle value="en">English</mat-button-toggle>
+              <mat-button-toggle value="hi">हिन्दी Hindi</mat-button-toggle>
+            </mat-button-toggle-group>
+            <button mat-flat-button type="submit" class="gen-btn" [disabled]="generating()" data-testid="generate"><mat-icon>auto_awesome</mat-icon>{{ generating() ? 'Generating…' : 'Generate 3 variants' }}</button>
+            <span class="badge badge--ai">Demo AI – template-based, no data leaves the browser</span>
+          </form>
+
+          <div class="variants">
+            @if (generating()) {
+              <div class="card gen-wait">
+                <mat-progress-bar mode="indeterminate" />
+                <p class="muted">Writing three variants for {{ platforms[brief.platform].label }} in {{ brief.language === 'hi' ? 'Hindi' : 'English' }}…</p>
+              </div>
+              <app-skeleton variant="board" [count]="3" />
+            } @else if (variants().length) {
+              @for (v of variants(); track v.id) {
+                <article class="card variant" [attr.data-testid]="'variant-' + v.id">
+                  @if (busyVariant() === v.id) { <mat-progress-bar mode="indeterminate" class="vbar" /> }
+                  <div class="row"><span class="badge badge--brand">Variant {{ $index + 1 }} · {{ v.angle }}</span><span class="spacer"></span><app-platform [platform]="brief.platform" /></div>
+                  <textarea class="variant__body" [value]="v.body" (input)="edit(v.id, $any($event.target).value)" [attr.aria-label]="'Variant ' + ($index + 1) + ' text'" rows="6" [attr.lang]="v.language"></textarea>
+                  <div class="row row--wrap">@for (h of v.hashtags; track h) { <span class="chip">{{ h }}</span> }</div>
+                  <div class="img-prompt"><mat-icon>image</mat-icon><div><span class="small muted">Image suggestion</span><div class="small">{{ v.imagePrompt }}</div></div></div>
+                  <div class="row row--wrap quick" aria-label="Improve with AI">
+                    <span class="small muted"><mat-icon class="ai-icon" style="font-size:16px;width:16px;height:16px;vertical-align:middle">auto_awesome</mat-icon> Improve:</span>
+                    <button class="chip" (click)="improve(v, 'shorter')" [disabled]="busyVariant()">Shorter</button>
+                    <button class="chip" (click)="improve(v, 'formal')" [disabled]="busyVariant()">More formal</button>
+                    <button class="chip" (click)="improve(v, 'cta')" [disabled]="busyVariant()">Add CTA</button>
+                    <button class="chip" (click)="improve(v, 'hindi')" [disabled]="busyVariant() || v.language === 'hi'">Translate to Hindi</button>
+                  </div>
+                  <div class="row variant__foot">
+                    <button mat-icon-button (click)="copy(v)" aria-label="Copy text" matTooltip="Copy"><mat-icon>content_copy</mat-icon></button>
+                    <span class="spacer"></span>
+                    @if (savedVariants()[v.id]; as saved) {
+                      <span class="badge badge--green"><mat-icon style="font-size:16px;width:16px;height:16px">check</mat-icon>{{ saved }}</span>
+                    } @else {
+                      <button mat-button (click)="saveVariant(v, false)">Save draft</button>
+                      <button mat-flat-button (click)="saveVariant(v, true)" [attr.data-testid]="'submit-' + v.id">{{ session.canApprove() ? 'Save & approve' : 'Submit for approval' }}</button>
+                    }
+                  </div>
+                </article>
+              }
+            } @else {
+              <div class="card"><app-empty-state icon="auto_awesome" title="Your variants will appear here" text="Fill in the brief and press Generate. You get three angles — problem/solution, a customer story and a quick list — ready to edit." /></div>
+            }
+          </div>
+        </div>
+      </mat-tab>
+
+      <!-- BOARD -->
+      <mat-tab label="Board">
+        <div class="kanban board" cdkDropListGroup>
+          @for (col of board(); track col.id) {
+            <section class="kanban__col" [attr.aria-label]="col.label">
+              <div class="kanban__head"><mat-icon [style.color]="col.color" style="font-size:18px;width:18px;height:18px">{{ col.icon }}</mat-icon>{{ col.label }}<span class="count">{{ col.total }}</span></div>
+              <div class="kanban__list" cdkDropList [cdkDropListData]="col.id" (cdkDropListDropped)="drop($event)">
+                @for (c of col.items; track c.id) {
+                  <div class="kanban__card ccard" cdkDrag [cdkDragData]="c">
+                    <div class="row"><app-platform [platform]="c.platform" /><span class="spacer"></span>
+                      @if (c.language === 'hi') { <span class="chip">हिन्दी</span> }
+                      <button mat-icon-button class="menu-btn" [matMenuTriggerFor]="m" [attr.aria-label]="'Actions for ' + c.title" (mousedown)="$event.stopPropagation()"><mat-icon>more_horiz</mat-icon></button>
+                    </div>
+                    <strong class="ccard__title" [attr.lang]="c.language">{{ c.title }}</strong>
+                    @if (c.rejectionNote) { <span class="small text-red">↩ {{ c.rejectionNote }}</span> }
+                    <div class="row small muted"><app-avatar [userId]="c.author" [size]="20" />
+                      @if (c.status === 'published' && c.metrics) { <span>{{ c.metrics.reach | num }} reach</span> }
+                      @else if (c.scheduledAt) { <span>{{ c.scheduledAt | appDate: 'datetime' }}</span> }
+                      @else { <span>created {{ c.createdAt | appDate: 'short' }}</span> }
+                    </div>
+                    <mat-menu #m="matMenu">
+                      @if (c.status === 'draft') { <button mat-menu-item (click)="move(c, 'review')"><mat-icon>send</mat-icon>Submit for approval</button> }
+                      @if (c.status === 'review') {
+                        <button mat-menu-item (click)="move(c, 'approved')" [disabled]="!session.canApprove()"><mat-icon>check</mat-icon>Approve</button>
+                        <button mat-menu-item (click)="move(c, 'draft')"><mat-icon>undo</mat-icon>Withdraw to draft</button>
+                      }
+                      @if (c.status === 'approved' || c.status === 'scheduled') { <button mat-menu-item (click)="schedule(c)"><mat-icon>event</mat-icon>{{ c.status === 'scheduled' ? 'Reschedule' : 'Schedule' }}</button> }
+                      @if (c.status === 'scheduled') { <button mat-menu-item (click)="move(c, 'published')"><mat-icon>public</mat-icon>Publish now</button> }
+                      @if (c.status !== 'draft' && c.status !== 'published') { <button mat-menu-item (click)="move(c, 'draft')"><mat-icon>edit</mat-icon>Move to draft</button> }
+                      @if (c.status === 'published') { <button mat-menu-item disabled><mat-icon>insights</mat-icon>{{ (c.metrics?.likes ?? 0) | num }} likes · {{ (c.metrics?.comments ?? 0) | num }} comments</button> }
+                    </mat-menu>
+                  </div>
+                } @empty { <div class="col-empty">Drop here</div> }
+                @if (col.id === 'published' && col.total > col.items.length) { <span class="small muted" style="text-align:center">+{{ col.total - col.items.length }} older posts</span> }
+              </div>
+            </section>
+          }
+        </div>
+        <p class="small muted">Tip: drag cards between columns. Moving into Approved needs the Marketing Head or Founder; moving into Scheduled asks for a date.</p>
+      </mat-tab>
+
+      <!-- CALENDAR -->
+      <mat-tab label="Calendar">
+        <div class="card tab-card">
+          <app-content-calendar [items]="calendarItems()" [today]="api.today()" (itemClick)="schedule($event.status === 'published' ? undefined : $event)" (dayClick)="schedule(undefined, $event)" />
+        </div>
+      </mat-tab>
+
+      <!-- PERFORMANCE -->
+      <mat-tab label="Performance">
+        <div class="grid grid--2-1 tab-card">
+          <section class="card">
+            <div class="card__head"><h2>Content performance<span class="sub">Weekly engagements and reach · {{ perf().posts }} published posts</span></h2></div>
+            <app-chart type="bar" [labels]="perf().labels" [series]="perf().series" [height]="280" ariaLabel="Weekly engagements as bars and reach as a line" />
+          </section>
+          <section class="card">
+            <h2 class="mb-16">Engagement rate by language</h2>
+            <div class="lang"><span>English</span><strong>{{ perf().en.toFixed(1) }}%</strong></div>
+            <div class="progress progress--green"><span [style.width.%]="perf().en * 10"></span></div>
+            <div class="lang mt-16"><span>Hindi</span><strong>{{ perf().hi.toFixed(1) }}%</strong></div>
+            <div class="progress"><span [style.width.%]="perf().hi * 10"></span></div>
+            <p class="small muted mt-16">Hindi posts reach fewer people today but engage strongly — a gap competitors have not filled.</p>
+            <h3 class="mt-24 mb-16">Top posts</h3>
+            @for (c of perf().top; track c.id) {
+              <div class="top-post"><app-platform [platform]="c.platform" [iconOnly]="true" /><span class="top-post__t">{{ c.title }}</span><span class="small muted">{{ (c.metrics!.likes + c.metrics!.comments + c.metrics!.shares) | num }}</span></div>
+            }
+          </section>
+        </div>
+      </mat-tab>
+
+      <!-- APPROVAL QUEUE -->
+      <mat-tab [label]="'Approval queue (' + queue().length + ')'">
+        <div class="tab-card stack gap-16">
+          @for (q of queue(); track q.c.id) {
+            <article class="card qitem">
+              <div class="stack" style="flex:1;gap:6px;min-width:260px">
+                <div class="row row--wrap"><app-platform [platform]="q.c.platform" /><span class="muted small">{{ q.a?.id }} · submitted by {{ userName(q.c.author) }} · due {{ q.a?.dueAt | appDate: 'datetime' }}</span></div>
+                <h3 [attr.lang]="q.c.language">{{ q.c.title }}</h3>
+                <p class="qitem__body" [attr.lang]="q.c.language">{{ q.c.body }}</p>
+              </div>
+              <div class="row">
+                @if (session.canApprove() && q.a) {
+                  <button mat-stroked-button (click)="decide(q.a, q.c, 'rejected')">Reject</button>
+                  <button mat-flat-button (click)="decide(q.a, q.c, 'approved')" [attr.data-testid]="'queue-approve-' + q.c.id">Approve</button>
+                } @else {
+                  <span class="badge badge--amber" [matTooltip]="session.noApproveReason"><mat-icon style="font-size:16px;width:16px;height:16px">hourglass_top</mat-icon>Waiting for Head / Founder</span>
+                }
+              </div>
+            </article>
+          } @empty {
+            <div class="card"><app-empty-state icon="task_alt" title="Nothing waiting for approval" text="Submitted content shows up here and in the global Approval inbox." /></div>
+          }
+        </div>
+      </mat-tab>
+    </mat-tab-group>
+  }
+</div>

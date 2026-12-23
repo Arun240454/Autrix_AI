@@ -1,0 +1,131 @@
+<div class="page">
+  <app-page-header code="MKT-12" title="Marketing Analytics" description="Which channels really drive revenue — across first-touch, last-touch and linear attribution — and where the funnel leaks.">
+    <div class="range" role="group" aria-label="Date range">
+      <mat-form-field class="dense">
+        <mat-select [value]="preset()" (selectionChange)="setPreset($event.value)" aria-label="Date range preset">
+          <mat-option value="30">Last 30 days</mat-option>
+          <mat-option value="90">Last 90 days</mat-option>
+          <mat-option value="180">Last 6 months</mat-option>
+          <mat-option value="365">Last 12 months</mat-option>
+          <mat-option value="ytd">This financial year</mat-option>
+          <mat-option value="custom">Custom range</mat-option>
+        </mat-select>
+      </mat-form-field>
+      <mat-form-field class="dense"><input matInput type="date" [value]="from()" [min]="minDate" [max]="to()" (change)="setFrom($any($event.target).value)" aria-label="From date" /></mat-form-field>
+      <mat-form-field class="dense"><input matInput type="date" [value]="to()" [min]="from()" [max]="maxDate" (change)="setTo($any($event.target).value)" aria-label="To date" /></mat-form-field>
+    </div>
+  </app-page-header>
+
+  @if (loading()) {
+    <app-skeleton variant="chart" />
+    <div class="grid grid--2"><app-skeleton variant="table" /><app-skeleton variant="table" /></div>
+  } @else {
+    <div class="grid grid--kpi">
+      <div class="card"><span class="small muted">Revenue (attributed)</span><h2 style="font-size:24px">{{ totals().revenue | inr }}</h2><span class="small muted">{{ days() }} days</span></div>
+      <div class="card"><span class="small muted">Spend</span><h2 style="font-size:24px">{{ session.canSeeBudget() ? (totals().spend | inr) : 'Restricted' }}</h2><span class="small muted">media spend</span></div>
+      <div class="card"><span class="small muted">ROAS</span><h2 style="font-size:24px">{{ totals().roas.toFixed(1) }}×</h2><span class="small muted">revenue ÷ spend</span></div>
+      <div class="card"><span class="small muted">Leads</span><h2 style="font-size:24px">{{ totals().leads | num }}</h2><span class="small muted">{{ totals().cpl | inr }} per lead</span></div>
+    </div>
+
+    <section class="card">
+      <div class="card__head">
+        <h2>Channel attribution<span class="sub">Won revenue credited by channel, per month</span></h2>
+        <mat-button-toggle-group [value]="model()" (change)="model.set($event.value)" aria-label="Attribution model" hideSingleSelectionIndicator data-testid="attr-model">
+          <mat-button-toggle value="first">First touch</mat-button-toggle>
+          <mat-button-toggle value="last">Last touch</mat-button-toggle>
+          <mat-button-toggle value="linear">Linear</mat-button-toggle>
+        </mat-button-toggle-group>
+        <button mat-stroked-button (click)="explain('attribution')" data-testid="explain-attribution"><mat-icon class="ai-icon">auto_awesome</mat-icon>Explain this chart</button>
+        <button mat-icon-button (click)="exportAttribution()" aria-label="Export attribution as CSV" matTooltip="Export CSV"><mat-icon>download</mat-icon></button>
+      </div>
+      <div class="grid grid--2-1">
+        <app-chart type="bar" [stacked]="true" [labels]="attribution().labels" [series]="attribution().series" yFormat="inr" [height]="300" [ariaLabel]="modelLabel[model()] + ' attribution of revenue by channel per month, stacked'" />
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Channel</th><th class="num">{{ modelLabel[model()] }}</th><th class="num">vs last touch</th></tr></thead>
+            <tbody>
+              @for (r of attribution().shift; track r.c.id) {
+                <tr><td><app-channel [channel]="r.c.id" /></td><td class="num">{{ r.value | inr }}</td>
+                  <td class="num" [class.text-green]="r.value - r.last > 1000" [class.text-red]="r.value - r.last < -1000">{{ r.value - r.last > 0 ? '+' : '' }}{{ (r.value - r.last) | inr }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid grid--2">
+      <section class="card">
+        <div class="card__head">
+          <h2>Funnel<span class="sub">Conversion and drop-off at each stage</span></h2>
+          <button mat-stroked-button (click)="explain('funnel')"><mat-icon class="ai-icon">auto_awesome</mat-icon>Explain</button>
+          <button mat-icon-button (click)="exportFunnel()" aria-label="Export funnel as CSV" matTooltip="Export CSV"><mat-icon>download</mat-icon></button>
+        </div>
+        <div class="funnel" role="list">
+          @for (f of funnel(); track f.label) {
+            <div class="fstep" role="listitem">
+              <span class="small">{{ f.label }}</span>
+              <div class="fbar" [style.width.%]="f.width">{{ f.value | num }}</div>
+              <span class="fdrop">@if (f.i > 0) { <strong>{{ f.conv.toFixed(f.conv < 10 ? 1 : 0) }}%</strong> converted · {{ f.drop.toFixed(0) }}% drop } @else { top of funnel }</span>
+            </div>
+          }
+        </div>
+        <p class="small muted mt-16">Qualified → Won uses CRM stage conversion rates. Bar widths use a log scale so every stage stays visible.</p>
+      </section>
+
+      <section class="card card--flush">
+        <div class="card__head card__pad" style="margin:0">
+          <h2>Top conversion paths<span class="sub">Journeys behind won deals</span></h2>
+          <button mat-stroked-button (click)="explain('paths')"><mat-icon class="ai-icon">auto_awesome</mat-icon>Explain</button>
+          <button mat-icon-button (click)="exportPaths()" aria-label="Export paths as CSV" matTooltip="Export CSV"><mat-icon>download</mat-icon></button>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Journey</th><th class="num">Deals</th><th class="num">Share</th><th class="num">Revenue</th></tr></thead>
+            <tbody>
+              @for (p of paths(); track $index) {
+                <tr><td><span class="path">@for (s of p.path; track $index; let last = $last) { <app-channel [channel]="s.id" [short]="true" />@if (!last) { <mat-icon>arrow_forward</mat-icon> } }</span></td>
+                  <td class="num">{{ p.conversions }}</td><td class="num">{{ p.share.toFixed(0) }}%</td><td class="num">{{ p.revenue | inr }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <div class="grid grid--1-2">
+      <section class="card">
+        <div class="card__head"><h2>ROAS by channel</h2><button mat-stroked-button (click)="explain('roas')"><mat-icon class="ai-icon">auto_awesome</mat-icon>Explain</button></div>
+        <app-chart type="bar" [horizontal]="true" [labels]="roasChart().labels" [series]="roasChart().series" yFormat="x" [height]="260" ariaLabel="Return on ad spend by channel" [legend]="false" />
+      </section>
+      <section class="card card--flush">
+        <div class="card__head card__pad" style="margin:0"><h2>Revenue, ROI and ROAS by channel</h2><button mat-stroked-button (click)="exportChannels()" data-testid="export-channels"><mat-icon>download</mat-icon>CSV</button></div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Channel</th><th class="num">Spend</th><th class="num">Revenue</th><th class="num">ROI</th><th class="num">ROAS</th><th class="num">Leads</th><th class="num">CPL</th></tr></thead>
+            <tbody>
+              @for (r of channelRows(); track r.c.id) {
+                <tr><td><app-channel [channel]="r.c.id" /></td><td class="num">{{ session.canSeeBudget() ? (r.t.spend | inr) : '—' }}</td><td class="num">{{ r.t.revenue | inr }}</td><td class="num">{{ r.roi.toFixed(0) }}%</td><td class="num">{{ r.t.roas.toFixed(1) }}×</td><td class="num">{{ r.t.leads | num }}</td><td class="num">{{ r.t.cpl | inr }}</td></tr>
+              }
+              <tr class="total-row"><td>Total</td><td class="num">{{ session.canSeeBudget() ? (totals().spend | inr) : '—' }}</td><td class="num">{{ totals().revenue | inr }}</td><td class="num">{{ ((totals().revenue - totals().spend) / (totals().spend || 1) * 100).toFixed(0) }}%</td><td class="num">{{ totals().roas.toFixed(1) }}×</td><td class="num">{{ totals().leads | num }}</td><td class="num">{{ totals().cpl | inr }}</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+
+    <section class="card card--flush">
+      <div class="card__head card__pad" style="margin:0"><h2>Revenue, ROI and ROAS by campaign<span class="sub">{{ campaignRows().length }} campaigns with spend in this range</span></h2><button mat-stroked-button (click)="exportCampaigns()"><mat-icon>download</mat-icon>CSV</button></div>
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Campaign</th><th>Channel</th><th class="num">Spend</th><th class="num">Revenue</th><th class="num">ROI</th><th class="num">ROAS</th><th class="num">Leads</th></tr></thead>
+          <tbody>
+            @for (r of campaignRows(); track r.c.id) {
+              <tr class="clickable" (click)="openCampaign(r.c.id)"><td class="cell-title">{{ r.c.name }}</td><td><app-channel [channel]="r.c.channel" [short]="true" /></td><td class="num">{{ session.canSeeBudget() ? (r.t.spend | inr) : '—' }}</td><td class="num">{{ r.t.revenue | inr }}</td><td class="num" [class.text-red]="r.roi < 0">{{ r.roi.toFixed(0) }}%</td><td class="num">{{ r.t.roas.toFixed(1) }}×</td><td class="num">{{ r.t.leads | num }}</td></tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+</div>

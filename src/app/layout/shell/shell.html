@@ -1,0 +1,127 @@
+<a class="skip-link" href="#main">Skip to content</a>
+<div class="shell" [class.shell--collapsed]="collapsed() && !isNarrow()" [class.shell--narrow]="isNarrow()">
+  @if (isNarrow() && mobileOpen()) { <div class="scrim" (click)="mobileOpen.set(false)" aria-hidden="true"></div> }
+
+  <aside class="sidebar" [class.sidebar--open]="mobileOpen()" aria-label="Marketing navigation">
+    <div class="brand">
+      <div class="brand__logo" aria-hidden="true">A</div>
+      <div class="brand__text">
+        <strong>Autrix AI</strong>
+        <span>Business Operations &amp; Intelligence</span>
+      </div>
+    </div>
+
+    <div class="module-pill"><mat-icon>campaign</mat-icon><span>Marketing</span></div>
+
+    <nav class="nav">
+      @for (g of nav; track g.label) {
+        <div class="nav__group">{{ g.label }}</div>
+        @for (item of g.items; track item.route) {
+          <a class="nav__item" [routerLink]="item.route" routerLinkActive="nav__item--active" [attr.aria-label]="item.label" [matTooltip]="collapsed() && !isNarrow() ? item.label : ''" matTooltipPosition="right">
+            <mat-icon>{{ item.icon }}</mat-icon>
+            <span class="nav__label">{{ item.label }}</span>
+          </a>
+        }
+      }
+      <div class="nav__group">Platform</div>
+      <a class="nav__item" routerLink="/approvals" routerLinkActive="nav__item--active" aria-label="Approval inbox" [matTooltip]="collapsed() && !isNarrow() ? 'Approval inbox' : ''" matTooltipPosition="right">
+        <mat-icon>fact_check</mat-icon><span class="nav__label">Approval inbox</span>
+        @if (pendingApprovals()) { <span class="nav__count">{{ pendingApprovals() }}</span> }
+      </a>
+      @for (m of otherModules; track m) {
+        <span class="nav__item nav__item--disabled" [matTooltip]="m + ' module is not part of this Marketing demo'" matTooltipPosition="right" tabindex="0">
+          <mat-icon>lock</mat-icon><span class="nav__label">{{ m }}</span>
+        </span>
+      }
+    </nav>
+
+    <button class="collapse-btn" mat-button (click)="toggleSidebar()" [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'">
+      <mat-icon>{{ collapsed() && !isNarrow() ? 'chevron_right' : 'chevron_left' }}</mat-icon>
+      <span class="nav__label">Collapse</span>
+    </button>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <button mat-icon-button (click)="toggleSidebar()" aria-label="Toggle navigation"><mat-icon>menu</mat-icon></button>
+      <div class="crumb">
+        <span class="muted">Marketing</span><mat-icon>chevron_right</mat-icon><strong>{{ currentPage().label }}</strong>
+      </div>
+
+      <button class="search-trigger" (click)="openSearch()" aria-label="Search (Ctrl+K)">
+        <mat-icon>search</mat-icon><span class="search-trigger__text">Search leads, campaigns, content…</span><kbd>Ctrl K</kbd>
+      </button>
+
+      <span class="spacer"></span>
+
+      <button mat-flat-button class="tour-btn" (click)="startTour()" data-testid="start-tour"><mat-icon>play_circle</mat-icon><span class="hide-sm">Start 10-minute demo</span></button>
+
+      <button mat-icon-button (click)="theme.toggle()" [attr.aria-label]="theme.dark() ? 'Switch to light theme' : 'Switch to dark theme'" [matTooltip]="theme.dark() ? 'Light theme' : 'Dark theme'">
+        <mat-icon>{{ theme.dark() ? 'light_mode' : 'dark_mode' }}</mat-icon>
+      </button>
+
+      <a mat-icon-button routerLink="/approvals" aria-label="Approval inbox" matTooltip="Approval inbox">
+        <mat-icon [matBadge]="pendingApprovals() || null" matBadgeColor="warn" matBadgeSize="small" aria-hidden="false">fact_check</mat-icon>
+      </a>
+
+      <button mat-icon-button [matMenuTriggerFor]="notesMenu" aria-label="Notifications" matTooltip="Notifications" data-testid="notifications">
+        <mat-icon [matBadge]="unread() || null" matBadgeColor="warn" matBadgeSize="small" aria-hidden="false">notifications</mat-icon>
+      </button>
+      <mat-menu #notesMenu="matMenu" class="notes-menu" xPosition="before">
+        <div class="notes" (click)="$event.stopPropagation()" (keydown)="$event.stopPropagation()">
+          <div class="notes__head">
+            <strong>Notifications</strong>
+            <span class="spacer"></span>
+            <button mat-button (click)="api.markAllRead()" [disabled]="!unread()">Mark all read</button>
+          </div>
+        </div>
+        @for (n of notifications(); track n.id) {
+          <button mat-menu-item class="note" [class.note--unread]="!n.read" (click)="openNotification(n)">
+            <span class="note__icon note__icon--{{ n.type }}"><mat-icon>{{ noteIcon[n.type] }}</mat-icon></span>
+            <span class="note__body">
+              <span class="note__title">{{ n.title }}</span>
+              <span class="note__text">{{ n.body }}</span>
+              <span class="note__time">{{ n.at | appDate: 'datetime' }}</span>
+            </span>
+          </button>
+        }
+      </mat-menu>
+
+      <button class="role-btn" [matMenuTriggerFor]="roleMenu" aria-label="Switch role" data-testid="role-switcher">
+        <mat-icon>badge</mat-icon><span class="hide-sm">{{ session.roleLabel() }}</span><mat-icon>expand_more</mat-icon>
+      </button>
+      <mat-menu #roleMenu="matMenu" xPosition="before">
+        <div class="menu-caption">View the demo as…</div>
+        @for (r of roles; track r) {
+          <button mat-menu-item (click)="switchRole(r)" [attr.data-testid]="'role-' + r">
+            <mat-icon>{{ session.role() === r ? 'radio_button_checked' : 'radio_button_unchecked' }}</mat-icon>{{ roleLabel[r] }}
+          </button>
+        }
+      </mat-menu>
+
+      <button class="user-btn" [matMenuTriggerFor]="userMenu" aria-label="User menu">
+        <app-avatar [userId]="user().id" [size]="34" />
+      </button>
+      <mat-menu #userMenu="matMenu" xPosition="before">
+        <div class="menu-user">
+          <strong>{{ user().name }}</strong>
+          <span class="muted small">{{ user().title }} · {{ user().email }}</span>
+        </div>
+        <mat-divider />
+        <button mat-menu-item (click)="openPresenter()"><mat-icon>tune</mat-icon>Presenter panel <span class="kbd-hint">Ctrl⇧D</span></button>
+        @if (!presenter.safeMode()) { <button mat-menu-item (click)="resetDemo()"><mat-icon>restart_alt</mat-icon>Reset demo data</button> }
+        <button mat-menu-item (click)="signOut()"><mat-icon>logout</mat-icon>Sign out</button>
+      </mat-menu>
+    </header>
+
+    <main id="main" class="content" tabindex="-1">
+      <router-outlet />
+    </main>
+
+    <footer class="demo-footer" role="contentinfo">
+      <mat-icon>science</mat-icon> Demo environment – sample data · Autrix Demo Industries · All amounts in INR, times in IST
+    </footer>
+  </div>
+</div>
+
+@if (tour.active()) { <app-tour-overlay /> }

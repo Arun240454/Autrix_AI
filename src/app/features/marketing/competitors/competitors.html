@@ -1,0 +1,117 @@
+<div class="page">
+  <app-page-header code="MKT-10" title="Competitor Intelligence" description="Track what rivals post, advertise and charge — and turn their gaps into your next campaign." />
+
+  @if (loading()) {
+    <app-skeleton variant="chart" /><app-skeleton variant="board" [count]="3" />
+  } @else {
+    <section class="card pulse">
+      <div class="pulse__stats">
+        <div><span class="small muted">Market pulse</span><h2>#{{ pulse().rank }} of {{ pulse().of }} by share of voice</h2></div>
+        <div class="stat"><span class="small muted">Our positive sentiment</span><strong class="text-green">{{ pulse().ourPos }}%</strong><span class="small muted">rivals avg {{ pulse().avgPos }}%</span></div>
+        <div class="stat"><span class="small muted">Competitor moves this month</span><strong>{{ pulse().alerts }}</strong><span class="small muted">ads, posts, price changes</span></div>
+      </div>
+      <div class="sov" role="img" aria-label="Share of voice by company">
+        @for (b of pulse().bars; track b.name) {
+          <span class="sov__seg" [style.width.%]="b.pct" [style.background]="b.color" [matTooltip]="b.name + ': ' + b.sov + '%'"><span>{{ b.us ? 'Us ' : '' }}{{ b.sov }}%</span></span>
+        }
+      </div>
+    </section>
+
+    <div class="comp-grid">
+      @for (c of list(); track c.id) {
+        <article class="card ccomp" [style.--cc]="c.color">
+          <div class="row"><span class="clogo">{{ c.name[0] }}</span><div style="flex:1;min-width:0"><strong>{{ c.name }}</strong><div class="small muted">★ {{ c.rating.toFixed(1) }} · {{ c.shareOfVoice }}% share of voice</div></div>
+            @if (!presenter.safeMode()) { <button mat-icon-button (click)="remove(c)" [attr.aria-label]="'Stop tracking ' + c.name" matTooltip="Stop tracking"><mat-icon>close</mat-icon></button> }
+          </div>
+          <div class="cstats">
+            <div><strong>{{ c.postsPerWeek }}</strong><span class="small muted">posts/wk</span></div>
+            <div><strong>{{ c.activeAds }}</strong><span class="small muted">active ads</span></div>
+            <div><strong>{{ c.priceChanges }}</strong><span class="small muted">price moves</span></div>
+          </div>
+          <div class="row row--wrap">
+            <span class="badge" [class.badge--green]="c.hindiContent" [class.badge--red]="!c.hindiContent">{{ c.hindiContent ? 'Hindi content' : 'No Hindi content' }}</span>
+            <span class="badge badge--grey">{{ c.sentiment.negative }}% negative</span>
+          </div>
+        </article>
+      }
+      <form class="card add" (ngSubmit)="add()">
+        <mat-icon>add_circle</mat-icon>
+        <strong>Track a competitor</strong>
+        <mat-form-field class="dense full"><input matInput name="n" [(ngModel)]="newName" placeholder="Company name" aria-label="Competitor name" /></mat-form-field>
+        <button mat-stroked-button type="submit" [disabled]="!newName.trim()">Add</button>
+      </form>
+    </div>
+
+    <section class="card ai-card" data-tour="opportunities">
+      <div class="card__head"><mat-icon class="ai-icon">auto_awesome</mat-icon><h2>Opportunities<span class="sub">Gaps the AI found in competitor activity</span></h2><span class="badge badge--ai">Demo AI</span></div>
+      <div class="opps">
+        @for (o of data().opportunities; track o.id) {
+          <article class="opp">
+            <span class="badge" [class.badge--red]="o.impact === 'High'" [class.badge--amber]="o.impact === 'Medium'">{{ o.impact }} impact</span>
+            <h3>{{ o.title }}</h3>
+            <p class="small muted">{{ o.detail }}</p>
+            <div class="row row--wrap mt-8">
+              <span class="small muted">{{ competitorName(o.competitorId) }}</span><span class="spacer"></span>
+              @if (o.actioned) { <span class="badge badge--green">Campaign drafted</span> }
+              <button mat-flat-button (click)="createCampaign(o)" [attr.data-testid]="'opp-' + o.id"><mat-icon>campaign</mat-icon>Create campaign from this</button>
+            </div>
+          </article>
+        }
+      </div>
+    </section>
+
+    <div class="grid grid--2">
+      <section class="card">
+        <div class="card__head"><h2>Sentiment comparison<span class="sub">Share of positive, neutral and negative mentions</span></h2></div>
+        <app-chart type="bar" [horizontal]="true" [stacked]="true" [labels]="sentimentChart().labels" [series]="sentimentChart().series" yFormat="pct" [height]="280" ariaLabel="Sentiment split for us and each competitor" />
+      </section>
+
+      <section class="card">
+        <div class="card__head">
+          <h2>Keyword overlap</h2>
+          <mat-form-field class="dense" style="width:210px">
+            <mat-select [value]="vsId()" (selectionChange)="vsId.set($event.value)" aria-label="Compare with competitor">
+              @for (c of list(); track c.id) { <mat-option [value]="c.id">vs {{ c.name }}</mat-option> }
+            </mat-select>
+          </mat-form-field>
+        </div>
+        @if (overlap(); as o) {
+          <div class="venn-wrap">
+            <svg viewBox="0 0 320 180" class="venn" role="img" [attr.aria-label]="'Keyword overlap: ' + o.onlyUs.length + ' only us, ' + o.shared.length + ' shared, ' + o.onlyThem.length + ' only ' + o.c.name">
+              <circle cx="125" cy="90" r="78" fill="#3f37c9" fill-opacity="0.25" stroke="#3f37c9" />
+              <circle cx="205" cy="90" r="62" [attr.fill]="o.c.color" fill-opacity="0.25" [attr.stroke]="o.c.color" />
+              <text x="88" y="86" text-anchor="middle" class="vn">{{ o.onlyUs.length }}</text><text x="88" y="104" text-anchor="middle" class="vl">only us</text>
+              <text x="168" y="86" text-anchor="middle" class="vn">{{ o.shared.length }}</text><text x="168" y="104" text-anchor="middle" class="vl">shared</text>
+              <text x="236" y="86" text-anchor="middle" class="vn">{{ o.onlyThem.length }}</text><text x="236" y="104" text-anchor="middle" class="vl">only them</text>
+            </svg>
+            <div class="kw-lists">
+              <div><span class="small muted">Shared – fight for these</span><div class="row row--wrap mt-8">@for (k of o.shared; track k) { <span class="chip">{{ k }}</span> } @empty { <span class="small muted">None</span> }</div></div>
+              <div><span class="small muted">Only {{ o.c.name }} – gaps to close</span><div class="row row--wrap mt-8">@for (k of o.onlyThem; track k) { <span class="chip chip--active">{{ k }}</span> } @empty { <span class="small muted">None – we cover all their keywords</span> }</div></div>
+            </div>
+          </div>
+        } @else { <app-empty-state icon="radar" title="No competitors tracked" text="Add a competitor to compare keywords." /> }
+      </section>
+    </div>
+
+    <div class="grid grid--2-1">
+      <section class="card">
+        <div class="card__head">
+          <h2>Competitor activity<span class="sub">Last 6 months</span></h2>
+          <mat-button-toggle-group [value]="metric()" (change)="metric.set($event.value)" hideSingleSelectionIndicator aria-label="Activity type">
+            <mat-button-toggle value="posts">Posts</mat-button-toggle><mat-button-toggle value="ads">Ads</mat-button-toggle><mat-button-toggle value="priceChanges">Price changes</mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
+        <app-chart type="line" [labels]="activity().labels" [series]="activity().series" [height]="280" ariaLabel="Competitor activity per month" />
+      </section>
+      <section class="card">
+        <h2 class="mb-16">Recent moves</h2>
+        <ol class="events">
+          @for (e of events(); track $index) {
+            <li><span class="ev-dot" [style.background]="e.c!.color"></span><div><div class="small"><strong>{{ e.c!.name }}</strong> · <span class="muted">{{ e.date | appDate }}</span></div><div>{{ e.text }}</div></div>
+              <mat-icon class="ev-ic">{{ e.type === 'ads' ? 'campaign' : e.type === 'price' ? 'sell' : 'article' }}</mat-icon></li>
+          }
+        </ol>
+      </section>
+    </div>
+  }
+</div>

@@ -1,0 +1,116 @@
+<div class="page">
+  <app-page-header code="MKT-02" title="AI Marketing Brain" description="Ask questions about your marketing in plain English. Every answer shows its numbers, its sources and an action you can approve.">
+    <span class="badge badge--ai"><mat-icon style="font-size:16px;width:16px;height:16px">science</mat-icon>Demo AI – scripted answers</span>
+    @if (turns().length) { <button mat-stroked-button (click)="clear()"><mat-icon>restart_alt</mat-icon>New conversation</button> }
+  </app-page-header>
+
+  <div class="brain">
+    <div class="thread" #thread aria-live="polite">
+      @if (!turns().length) {
+        <section class="hero card ai-card" data-tour="ai-prompts">
+          <div class="hero__icon"><mat-icon>psychology</mat-icon></div>
+          <h2>What would you like to know?</h2>
+          <p class="muted">Pick a question or type your own. Answers use the same live data as every screen in this demo.</p>
+          <div class="prompts">
+            @for (p of prompts; track p.id) {
+              <button class="prompt" (click)="pick(p)" [attr.data-testid]="'prompt-' + p.id"><mat-icon>{{ p.icon }}</mat-icon><span>{{ p.text }}</span></button>
+            }
+          </div>
+        </section>
+      }
+
+      @for (t of turns(); track t.id) {
+        <div class="turn">
+          <div class="q"><span>{{ t.question }}</span></div>
+          <article class="a card">
+            <div class="a__head"><mat-icon class="ai-icon">auto_awesome</mat-icon><strong>Autrix AI</strong>
+              @if (t.fallback && !safeMode()) { <span class="badge badge--grey" title="Free-text questions are matched to the closest scripted answer">Demo mode · closest scripted answer</span> }
+            </div>
+            @if (!t.answer) {
+              <div class="thinking"><span></span><span></span><span></span> Analysing campaigns, CRM and analytics…</div>
+            } @else {
+              <div class="a__text">
+                @for (p of t.shown; track $index) { <p>{{ p }}</p> }
+                @if (!t.done) { <span class="caret"></span> }
+              </div>
+              @if (t.done) {
+                @if (t.answer.metrics?.length) {
+                  <div class="metrics">
+                    @for (m of t.answer.metrics; track m.label) {
+                      <div class="metric metric--{{ m.tone ?? 'neutral' }}"><span class="small muted">{{ m.label }}</span><strong>{{ m.value }}</strong>@if (m.sub) { <span class="small muted">{{ m.sub }}</span> }</div>
+                    }
+                  </div>
+                }
+                @if (t.answer.chart; as ch) {
+                  <div class="block">
+                    <h3>{{ ch.title }}</h3>
+                    <app-chart [type]="ch.type" [labels]="ch.labels" [series]="ch.series" [yFormat]="ch.yFormat ?? 'num'" [y1Format]="ch.y1Format ?? 'num'" [horizontal]="!!ch.horizontal" [reverseY]="ch.yFormat === 'pos'" [height]="ch.horizontal ? 60 + ch.labels.length * 34 : 240" [ariaLabel]="ch.title" />
+                  </div>
+                }
+                @if (t.answer.table; as tb) {
+                  <div class="block table-wrap">
+                    <h3>{{ tb.title }}</h3>
+                    <table class="data">
+                      <thead><tr>@for (c of tb.columns; track c; let i = $index) { <th [class.num]="i > 0">{{ c }}</th> }</tr></thead>
+                      <tbody>@for (r of tb.rows; track $index) { <tr>@for (cell of r; track $index; let i = $index) { <td [class.num]="i > 0" [class.cell-title]="i === 0">{{ cell }}</td> }</tr> }</tbody>
+                    </table>
+                  </div>
+                }
+                <div class="block">
+                  <span class="small muted">Sources used</span>
+                  <div class="row row--wrap mt-8">
+                    @for (s of t.answer.sources; track s.link + s.label) { <button class="source-chip" (click)="go(s.link)"><mat-icon>{{ s.icon }}</mat-icon>{{ s.label }}</button> }
+                  </div>
+                </div>
+                <mat-expansion-panel class="assume">
+                  <mat-expansion-panel-header><mat-panel-title><mat-icon style="margin-right:8px;font-size:18px;width:18px;height:18px">rule</mat-icon>Assumptions ({{ t.answer.assumptions.length }})</mat-panel-title></mat-expansion-panel-header>
+                  <ul>@for (a of t.answer.assumptions; track a) { <li>{{ a }}</li> }</ul>
+                </mat-expansion-panel>
+
+                @if (t.answer.action; as act) {
+                  <div class="action" [class.action--done]="t.actionState === 'done'">
+                    <div class="action__head"><mat-icon>bolt</mat-icon><span class="small muted">Suggested action</span></div>
+                    <strong>{{ act.label }}</strong>
+                    @switch (t.actionState) {
+                      @case ('idle') {
+                        @if (act.disabled) {
+                          <span class="badge badge--grey">{{ act.disabled }}</span>
+                        } @else {
+                          <span [matTooltip]="canRun(t) ? '' : session.noBudgetReason">
+                            <button mat-flat-button (click)="preview(t)" [disabled]="!canRun(t)" [attr.data-testid]="'action-' + act.id"><mat-icon>visibility</mat-icon>Preview action</button>
+                          </span>
+                        }
+                      }
+                      @case ('confirm') {
+                        <div class="confirm">
+                          <p><mat-icon>info</mat-icon>{{ act.description }}</p>
+                          <div class="row"><button mat-button (click)="cancelAction(t)">Cancel</button><button mat-flat-button (click)="confirm(t)" data-testid="action-confirm">{{ act.confirm }}</button></div>
+                        </div>
+                      }
+                      @case ('done') {
+                        <div class="row row--wrap"><span class="badge badge--green"><mat-icon style="font-size:16px;width:16px;height:16px">check_circle</mat-icon>{{ t.result?.message }}</span><button mat-button (click)="go(t.result!.link)">View change</button></div>
+                      }
+                    }
+                  </div>
+                }
+              }
+            }
+          </article>
+        </div>
+      }
+    </div>
+
+    <form class="composer card" (ngSubmit)="submit()">
+      @if (turns().length) {
+        <div class="row row--wrap follow">
+          @for (p of prompts; track p.id) { <button type="button" class="chip" (click)="pick(p)" [disabled]="busy()">{{ p.text }}</button> }
+        </div>
+      }
+      <div class="row">
+        <mat-icon class="ai-icon">auto_awesome</mat-icon>
+        <input name="q" [(ngModel)]="text" placeholder="Ask about leads, spend, channels, campaigns, SEO…" aria-label="Ask the AI Marketing Brain" autocomplete="off" data-testid="ai-input" />
+        <button mat-flat-button type="submit" [disabled]="busy() || !text.trim()"><mat-icon>send</mat-icon>Ask</button>
+      </div>
+    </form>
+  </div>
+</div>

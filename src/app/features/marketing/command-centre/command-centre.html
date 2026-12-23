@@ -1,0 +1,129 @@
+<div class="page">
+  <app-page-header code="MKT-01" title="Marketing Command Centre" description="Everything marketing is doing for the business — spend, leads, pipeline and what the AI thinks you should do next.">
+    <a mat-stroked-button routerLink="/marketing/ai-brain"><mat-icon>psychology</mat-icon>Ask the AI</a>
+    <a mat-flat-button routerLink="/marketing/campaigns" [queryParams]="{ create: 1 }"><mat-icon>add</mat-icon>New campaign</a>
+  </app-page-header>
+
+  @if (session.isFounder() && !loading()) {
+    <section class="briefing" aria-label="AI morning briefing">
+      <div class="briefing__icon"><mat-icon>wb_sunny</mat-icon></div>
+      <div class="briefing__text">
+        <strong>{{ greeting() }}, {{ user().name.split(' ')[0] }}. Here is your briefing.</strong>
+        <span>
+          {{ briefing().pending.length }} approvals need you
+          @if (briefing().risk.length) { · <b>{{ briefing().risk.length }} campaign at overspend risk</b> }
+          · {{ briefing().overdue.length }} overdue follow-ups
+          @if (briefing().newLeads) { · {{ briefing().newLeads }} new leads today }
+        </span>
+      </div>
+      <div class="briefing__actions">
+        <a mat-flat-button routerLink="/approvals">Review approvals</a>
+        @if (briefing().risk.length) { <a mat-stroked-button [routerLink]="['/marketing/campaigns', briefing().risk[0].id]">See risk</a> }
+      </div>
+    </section>
+  }
+
+  @if (loading()) {
+    <app-skeleton variant="kpis" [count]="6" />
+    <div class="grid grid--2-1"><app-skeleton variant="chart" /><app-skeleton variant="table" [count]="5" /></div>
+  } @else {
+    <div class="grid grid--kpi" data-tour="kpis">
+      @for (k of kpis(); track k.label) {
+        <app-kpi-card [label]="k.label" [value]="k.value" [delta]="k.delta" [upIsGood]="k.upIsGood" [icon]="k.icon" [color]="k.color"
+          [link]="k.link" [locked]="k.locked" [lockReason]="session.noBudgetReason" [spark]="k.spark" [hint]="k.hint ?? 'vs previous 30 days'" />
+      }
+    </div>
+
+    <div class="grid grid--2-1">
+      <section class="card">
+        <div class="card__head">
+          <h2>Performance<span class="sub">{{ perf().totals.leads | num }} leads @if (session.canSeeBudget()) { · {{ perf().totals.spend | inr }} spend } · last {{ range() }} days</span></h2>
+          <mat-button-toggle-group [value]="range()" (change)="range.set($event.value)" aria-label="Date range" hideSingleSelectionIndicator>
+            <mat-button-toggle [value]="30">30 days</mat-button-toggle>
+            <mat-button-toggle [value]="90">90 days</mat-button-toggle>
+          </mat-button-toggle-group>
+        </div>
+        <app-chart type="bar" [labels]="perf().labels" [series]="perf().series" y1Format="inr" [height]="280" ariaLabel="Leads per day as bars and spend per day as a line" />
+      </section>
+
+      <section class="card ai-card readout" data-tour="ai-readout">
+        <div class="card__head">
+          <mat-icon class="ai-icon">auto_awesome</mat-icon>
+          <h2>This week’s story<span class="sub">AI readout · refreshed today 07:00 IST</span></h2>
+        </div>
+        <ul class="story">
+          @for (b of story().bullets; track $index) {
+            <li class="story__item story__item--{{ b.tone }}"><span class="story__dot"></span>{{ b.text }}</li>
+          }
+        </ul>
+        <div class="row row--wrap mt-16">
+          <button class="link" (click)="showSources.set(!showSources())" [attr.aria-expanded]="showSources()">
+            <mat-icon style="vertical-align:middle;font-size:18px;width:18px;height:18px">{{ showSources() ? 'expand_less' : 'link' }}</mat-icon> See sources
+          </button>
+          <span class="spacer"></span>
+          <a mat-button routerLink="/marketing/ai-brain">Ask a follow-up</a>
+        </div>
+        @if (showSources()) {
+          <div class="row row--wrap mt-8">
+            @for (src of story().sources; track src.link) { <a class="source-chip" [routerLink]="src.link.split('?')[0]" [queryParams]="src.link.includes('?q=') ? { q: src.link.split('?q=')[1] } : null"><mat-icon>{{ src.icon }}</mat-icon>{{ src.label }}</a> }
+          </div>
+        }
+        <span class="badge badge--ai mt-16">Demo AI – scripted from sample data</span>
+      </section>
+    </div>
+
+    <div class="grid grid--2-1">
+      <section class="card card--flush">
+        <div class="card__head card__pad" style="margin:0">
+          <h2>Top campaigns<span class="sub">By leads, last 30 days</span></h2>
+          <a mat-button routerLink="/marketing/campaigns">All campaigns</a>
+        </div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Campaign</th><th>Channel</th><th class="num">Leads</th><th class="num">Cost / lead</th><th class="num">ROAS</th><th>Health</th></tr></thead>
+            <tbody>
+              @for (r of topCampaigns(); track r.c.id) {
+                <tr class="clickable" (click)="open('/marketing/campaigns/' + r.c.id)" (keydown.enter)="open('/marketing/campaigns/' + r.c.id)" tabindex="0">
+                  <td class="cell-title">{{ r.c.name }}</td>
+                  <td><app-channel [channel]="r.c.channel" [short]="true" /></td>
+                  <td class="num">{{ r.t.leads }}</td>
+                  <td class="num">{{ r.t.cpl | inr }}</td>
+                  <td class="num">{{ session.canSeeBudget() ? (r.t.roas.toFixed(1) + '×') : '—' }}</td>
+                  <td><app-health [health]="r.health" [reason]="r.reason" /></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card__head"><h2>Leads by channel<span class="sub">Last 30 days</span></h2><a mat-button routerLink="/marketing/analytics">Analytics</a></div>
+        <div class="bars">
+          @for (r of channels(); track r.c.id) {
+            <a class="bar-row" routerLink="/marketing/analytics" [attr.aria-label]="r.c.label + ': ' + r.t.leads + ' leads'">
+              <span class="bar-row__label">{{ r.c.label }}</span>
+              <span class="bar-row__track"><span [style.width.%]="r.pct" [style.background]="r.c.color"></span></span>
+              <span class="bar-row__val">{{ r.t.leads }}</span>
+              <span class="bar-row__sub">{{ r.t.cpl | inr }}/lead</span>
+            </a>
+          }
+        </div>
+      </section>
+    </div>
+
+    <section class="card">
+      <div class="card__head"><h2>Content calendar<span class="sub">Next 7 days · approved and scheduled posts</span></h2><a mat-button routerLink="/marketing/social">Open calendar</a></div>
+      <div class="week">
+        @for (d of calendar(); track d.date) {
+          <a class="day" routerLink="/marketing/social" [class.day--today]="$first">
+            <span class="day__label">{{ d.label }}</span>
+            @for (it of d.items; track it.id) {
+              <span class="post"><app-platform [platform]="it.platform" [iconOnly]="true" /><span class="post__title">{{ it.title }}</span><span class="post__time">{{ it.scheduledAt | appDate: 'time' }}</span></span>
+            } @empty { <span class="day__empty">No posts</span> }
+          </a>
+        }
+      </div>
+    </section>
+  }
+</div>

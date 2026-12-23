@@ -1,0 +1,109 @@
+<div class="page">
+  <app-page-header code="MKT-09" title="WhatsApp & Email Automation" description="Always-on journeys that welcome, nurture and re-engage leads. Messages here are simulated — nothing is actually sent.">
+    <a mat-flat-button routerLink="/marketing/workflows"><mat-icon>account_tree</mat-icon>Build in Workflow Builder</a>
+  </app-page-header>
+
+  @if (loading()) {
+    <app-skeleton variant="kpis" [count]="5" /><app-skeleton variant="table" [count]="6" />
+  } @else {
+    <div class="grid grid--kpi">
+      <app-kpi-card label="Active automations" [value]="kpi().active" icon="bolt" color="#4f46e5" [hint]="'of ' + kpi().total" />
+      <app-kpi-card label="Messages sent" [value]="kpi().sent" icon="send" color="#0d9488" hint="all time" />
+      <app-kpi-card label="Delivery rate" [value]="kpi().delivery" icon="done_all" color="#22c55e" hint="delivered ÷ sent" />
+      <app-kpi-card label="Reply rate" [value]="kpi().reply" icon="reply" color="#f59e0b" hint="replied ÷ delivered" />
+      <app-kpi-card label="Failing" [value]="kpi().failing" icon="error" color="#ef4444" hint="needs attention" />
+    </div>
+
+    <div class="split">
+      <section class="card card--flush">
+        <mat-tab-group animationDuration="120ms" mat-stretch-tabs="false">
+          <mat-tab label="Automations">
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>Automation</th><th>Trigger</th><th class="num">Audience</th><th class="num">Sent</th><th class="num">Delivered</th><th class="num">Opened</th><th class="num">Replied</th><th>On</th></tr></thead>
+                <tbody>
+                  @for (a of automations(); track a.id) {
+                    <tr class="clickable" [class.selected]="a.id === selectedId()" (click)="selectedId.set(a.id)" [attr.data-testid]="'auto-' + a.id">
+                      <td><div class="cell-title">{{ a.name }}</div>
+                        <div class="row"><span class="chip">{{ a.channel === 'both' ? 'WhatsApp + Email' : a.channel === 'whatsapp' ? 'WhatsApp' : 'Email' }}</span>
+                          @if (a.failing) { <span class="badge badge--red"><mat-icon style="font-size:14px;width:14px;height:14px">error</mat-icon>Failing</span> }
+                          @if (a.workflowId) { <span class="badge badge--brand">Workflow</span> }</div></td>
+                      <td class="small">{{ a.trigger }}</td>
+                      <td class="num">{{ a.audience | num }}</td>
+                      <td class="num">{{ a.sent | num }}</td>
+                      <td class="num">{{ a.delivered | num }}<div class="cell-sub">{{ rate(a.delivered, a.sent) }}</div></td>
+                      <td class="num">{{ a.opened | num }}<div class="cell-sub">{{ rate(a.opened, a.delivered) }}</div></td>
+                      <td class="num">{{ a.replied | num }}<div class="cell-sub">{{ rate(a.replied, a.delivered) }}</div></td>
+                      <td (click)="$event.stopPropagation()"><mat-slide-toggle [checked]="a.status === 'on'" (change)="toggle(a)" [attr.aria-label]="'Turn ' + a.name + (a.status === 'on' ? ' off' : ' on')" /></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </mat-tab>
+          <mat-tab label="Run history">
+            <div class="toolbar">
+              <mat-form-field class="dense" style="width:240px">
+                <mat-select [value]="runFilter()" (selectionChange)="runFilter.set($event.value)" aria-label="Filter runs">
+                  <mat-option value="all">All automations</mat-option><mat-option value="selected">Only: {{ selected()?.name }}</mat-option>
+                </mat-select>
+              </mat-form-field>
+            </div>
+            <div class="table-wrap">
+              <table class="data">
+                <thead><tr><th>Run</th><th>Automation</th><th>When</th><th class="num">Recipients</th><th>Status</th><th>Detail</th></tr></thead>
+                <tbody>
+                  @for (r of runs(); track r.id) {
+                    <tr><td class="mono small">{{ r.id }}</td><td>{{ name(r.automationId) }}</td><td class="small muted">{{ r.at | appDate: 'datetime' }}</td><td class="num">{{ r.recipients }}</td>
+                      <td><span class="badge" [class.badge--green]="r.status === 'success'" [class.badge--amber]="r.status === 'partial'" [class.badge--red]="r.status === 'failed'" [class.badge--brand]="r.status === 'test'">{{ r.status }}</span></td>
+                      <td class="small">{{ r.detail }}</td></tr>
+                  } @empty { <tr><td colspan="6"><app-empty-state icon="history" title="No runs yet" text="Runs appear after the automation's first trigger." /></td></tr> }
+                </tbody>
+              </table>
+            </div>
+          </mat-tab>
+          <mat-tab label="Template library">
+            <div class="tpl-grid">
+              @for (t of templates(); track t.id) {
+                <article class="tpl">
+                  <div class="row"><mat-icon [class.wa]="t.channel === 'whatsapp'">{{ t.channel === 'whatsapp' ? 'chat' : 'mail' }}</mat-icon><strong class="mono small" style="flex:1">{{ t.name }}</strong>
+                    <span class="badge" [class.badge--green]="t.status.startsWith('Approved') || t.status === 'Active'" [class.badge--red]="t.status.startsWith('Paused')">{{ t.status }}</span></div>
+                  @if (t.subject) { <div class="small"><strong>{{ t.subject }}</strong></div> }
+                  <p class="small muted tpl__body" [attr.lang]="t.language">{{ t.body }}</p>
+                  <div class="row"><span class="chip">{{ t.category }}</span><span class="chip">{{ t.language === 'hi' ? 'Hindi' : 'English' }}</span><span class="spacer"></span><button mat-button (click)="preview(t)">Preview</button></div>
+                </article>
+              }
+            </div>
+          </mat-tab>
+        </mat-tab-group>
+      </section>
+
+      <aside class="card config" aria-label="Automation configuration">
+        @if (selected(); as a) {
+          <div class="card__head" style="margin-bottom:8px"><mat-icon>tune</mat-icon><h2>Configure<span class="sub">{{ a.name }}</span></h2></div>
+          @if (a.failing) {
+            <div class="warn"><mat-icon>error</mat-icon><span>Last run failed: template <strong>proposal_nudge_v2</strong> was paused by Meta. Choose an approved template and save.</span></div>
+          }
+          <div class="node"><span class="node__k"><mat-icon>bolt</mat-icon>Trigger</span>
+            <mat-form-field class="dense full"><mat-select [(ngModel)]="cfg.trigger" aria-label="Trigger">@for (t of triggers; track t) { <mat-option [value]="t">{{ t }}</mat-option> } @if (!triggers.includes(cfg.trigger)) { <mat-option [value]="cfg.trigger">{{ cfg.trigger }}</mat-option> }</mat-select></mat-form-field></div>
+          <div class="node"><span class="node__k"><mat-icon>filter_alt</mat-icon>Filter</span>
+            <mat-form-field class="dense full"><input matInput [(ngModel)]="cfg.filter" aria-label="Filter" /></mat-form-field></div>
+          <div class="node"><span class="node__k"><mat-icon>hourglass_empty</mat-icon>Wait</span>
+            <mat-form-field class="dense full"><input matInput type="number" min="0" max="30" [(ngModel)]="cfg.waitDays" aria-label="Wait days" /><span matTextSuffix>&nbsp;days</span></mat-form-field></div>
+          <div class="node"><span class="node__k"><mat-icon>{{ a.channel === 'email' ? 'mail' : 'chat' }}</mat-icon>Message</span>
+            <mat-form-field class="dense full"><mat-select [(ngModel)]="cfg.templateId" aria-label="Message template">
+              @for (t of templateOptions(); track t.id) { <mat-option [value]="t.id">{{ t.channel === 'whatsapp' ? 'WhatsApp' : 'Email' }} · {{ t.name }}{{ t.status.startsWith('Paused') ? ' (paused)' : '' }}</mat-option> }
+            </mat-select></mat-form-field></div>
+          <div class="row row--wrap mt-8">
+            <button mat-flat-button (click)="save()" data-testid="auto-save"><mat-icon>save</mat-icon>Save</button>
+            <button mat-stroked-button (click)="testSend()" data-testid="test-send"><mat-icon>send</mat-icon>Test send</button>
+            @if (a.workflowId) { <a mat-button routerLink="/marketing/workflows" [queryParams]="{ id: a.workflowId }">Open workflow</a> }
+          </div>
+          <p class="small muted mt-16">Last run {{ a.lastRun | appDate: 'datetime' }} · audience {{ a.audience | num }}</p>
+        } @else {
+          <app-empty-state icon="tune" title="Select an automation" text="Pick a row to edit its trigger, filter, wait and message." />
+        }
+      </aside>
+    </div>
+  }
+</div>
